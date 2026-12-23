@@ -29,12 +29,50 @@ const ESM_SHIMS = [
 /** The Vite build watchers created in dev mode, kept alive until exit. */
 const watchers: Array<{ close: () => Promise<void> | void }> = [];
 
-function getNodeExternal(externals: Array<string | RegExp> = []) {
+type ExternalItem = string | RegExp;
+
+/**
+ * Public Node.js built-in modules, including subpaths such as `fs/promises`,
+ * `stream/web` and `util/types`. Internal modules (`_http_agent`, `v8/...`,
+ * `internal/...`) are skipped. Both `fs` and `node:fs` forms are generated,
+ * while modules already prefixed with `node:` are kept as-is.
+ */
+const NODE_BUILTIN_SPECIFIERS = (() => {
   const modules = builtinModules.filter(
-    x => !/^_|^(?:internal|v8|node-inspect|fsevents)\/|\//.test(x),
+    x => !/^_|^(?:internal|node-inspect|fsevents)(?:\/|$)|^v8\//.test(x),
   );
   return [
-    ...new Set(modules.concat(modules.map(s => `node:${s}`)).concat(externals.map(String))),
+    ...new Set(modules.flatMap(m => (m.startsWith('node:') ? [m] : [m, `node:${m}`]))),
+  ];
+})();
+
+const NODE_BUILTIN_SET = new Set(NODE_BUILTIN_SPECIFIERS);
+const NODE_PREFIX_RE = /^node:/;
+
+/**
+ * Externalize `vscode`, Node.js built-ins and the user's externals.
+ *
+ * `vscode` is always external, Node.js built-ins use their real `node:`
+ * specifiers (never the browser-external placeholder), and user `RegExp`
+ * externals are preserved instead of being stringified.
+ */
+function getNodeExternal(external: ExtensionOptions['external']) {
+  if (typeof external === 'function') {
+    return (id: string, parentId?: string, isResolved?: boolean) =>
+      id === 'vscode'
+      || NODE_BUILTIN_SET.has(id)
+      || NODE_PREFIX_RE.test(id)
+      || external(id, parentId, isResolved) === true;
+  }
+
+  const items = Array.isArray(external) ? external : external ? [external] : [];
+  return [
+    ...new Set<ExternalItem>([
+      ...NODE_BUILTIN_SPECIFIERS,
+      NODE_PREFIX_RE,
+      'vscode',
+      ...items,
+    ]),
   ];
 }
 
@@ -73,6 +111,8 @@ export function toViteConfig(
   } = opt as unknown as Record<string, any>;
 
   const isEsm = format !== 'cjs';
+  const externalOption = getNodeExternal(external);
+  const resolveOptions = rest.resolve ?? {};
 
   const define: Record<string, string> = {};
   if (env) {
@@ -86,8 +126,15 @@ export function toViteConfig(
     configFile: false,
     logLevel: logLevel ?? 'silent',
     resolve: {
-      ...(rest.resolve || {}),
-      conditions: [...new Set([...(rest.resolve?.conditions || []), 'node'])],
+      ...resolveOptions,
+      mainFields: resolveOptions.mainFields ?? ['module', 'jsnext:main', 'jsnext'],
+      conditions: [
+        ...new Set([
+          ...(resolveOptions.conditions ?? ['module', 'node', 'development|production']),
+          'node',
+        ]),
+      ],
+      builtins: resolveOptions.builtins ?? [...NODE_BUILTIN_SPECIFIERS, NODE_PREFIX_RE],
     },
     define: {
       ...define,
@@ -98,11 +145,11 @@ export function toViteConfig(
       ...(rest.plugins || []),
     ],
     build: {
-      outDir,
+      outDir: outDir ?? 'dist-extension',
       emptyOutDir: clean ?? true,
       copyPublicDir: false,
-      sourcemap: sourcemap ?? false,
-      minify: minify ?? false,
+      sourcemap: sourcemap ?? isServe,
+      minify: minify ?? !isServe,
       target: target ?? (isEsm ? 'node20' : ['es2019', 'node14']),
       lib: {
         entry,
@@ -110,12 +157,13 @@ export function toViteConfig(
         fileName: () => '[name].js',
       },
       rolldownOptions: {
-        external: getNodeExternal(external ?? ['vscode']),
-        treeshake: treeshake ?? false,
+        platform: 'node',
+        external: externalOption,
+        treeshake: treeshake ?? !isServe,
         output: isEsm ? { banner: ESM_SHIMS } : undefined,
       },
       watch: isServe
-        ? { exclude: [...DEFAULT_IGNORE_WATCH, ...(arrayable(ignoreWatch) || [])] }
+        ? { exclude: [...DEFAULT_IGNORE_WATCH, ...(arrayable(ignoreWatch) ?? [])] }
         : undefined,
     },
   };

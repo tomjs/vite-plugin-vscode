@@ -61,6 +61,7 @@ Run from the repository root unless noted:
 | `pnpm clean`       | Remove `dist/`.                                                        |
 | `pnpm lint`        | Run `stylelint` then `eslint --fix` over the repo.                     |
 | `pnpm lint:eslint` | ESLint with `--fix`.                                                   |
+| `pnpm test`        | Run the `node:test` suite in `test/` via `tsx`.                        |
 
 ### Examples (require `pnpm build` first so `dist/` exists)
 
@@ -71,7 +72,7 @@ From `examples/react`, `examples/vue`, `examples/vue-esm`, or `examples/vue-impo
 | `pnpm dev`   | Start Vite dev server + watch-build the extension (HMR for the webview renderer).              |
 | `pnpm build` | Type-check + build (vue examples run `vue-tsc --noEmit` first) → webview + compiled extension. |
 
-There is **no test suite**; correctness is validated through the examples and `pnpm lint` + `pnpm build`.
+`pnpm test` covers extension build config invariants (Node platform, built-in externals, resolve defaults) and webview `output` merging. End-to-end behavior is still validated through the examples and `pnpm lint` + `pnpm build`.
 
 ## How the Plugin Works
 
@@ -80,8 +81,7 @@ Entry point: `useVSCodePlugin(options?)` in `src/index.ts` returns **an array of
 ### 1. Option resolution (`preMergeOptions`)
 
 - Reads the consumer's `package.json` (throws if no `main` field) to infer output `format` (`esm` for `"type": "module"`, else `cjs`).
-- Defaults: `extension.entry = 'extension/index.ts'`, `outDir = 'dist-extension'`, `target = ['node20']` (esm) / `['es2019','node14']` (cjs), `clean: true`, `treeshake: !isDev`, `external: ['vscode']`.
-- Dev: `sourcemap ??= true`; prod: `minify ??= true`.
+- Defaults: `extension.entry = 'extension/index.ts'`, `external: ['vscode']`. Build defaults (`outDir: 'dist-extension'`, `target`, `clean`, `treeshake`, dev `sourcemap` / prod `minify`) are resolved in `toViteConfig`.
 - `external` is normalized to always include `'vscode'` (handles both array and function forms).
 - Since the extension build now uses Vite, **dependencies are bundled by default** — no `noExternal` handling needed.
 
@@ -89,6 +89,7 @@ Entry point: `useVSCodePlugin(options?)` in `src/index.ts` returns **an array of
 
 - When `recommended` is on, splits Vite's `build.outDir` into siblings: `dist/extension` (extension output) and `dist/webview` (renderer output), redirecting the renderer there.
 - Forces single-chunk output for the webview renderer: `rolldownOptions.output.codeSplitting = false` (Rolldown) or `inlineDynamicImports = true` (Rollup), detected via `'rolldownVersion' in this.meta`.
+- Vite auto-merges the object returned by the `config` hook with the raw user config (`runConfigHook` → `mergeConfig`). Arrays such as `output` are **concatenated**, so the single-chunk defaults are applied by mutating the raw config's output entries; returning them would duplicate output configurations.
 
 ### 3. Dev plugin (`apply: 'serve'`)
 
@@ -103,7 +104,8 @@ Entry point: `useVSCodePlugin(options?)` in `src/index.ts` returns **an array of
 
 ### 5. Extension compilation (`src/build.ts`)
 
-- `toViteConfig` converts `ExtensionOptions` into a Vite `InlineConfig`: `configFile: false`, lib mode, `resolve.conditions: ['node']`, `env` → `define`, `external` = `vscode` + Node built-ins (+ user externals) via `getNodeExternal`, and `build.target` from the option.
+- `toViteConfig` converts `ExtensionOptions` into a Vite `InlineConfig`: `configFile: false`, lib mode, Node resolution defaults (`mainFields` = server fields, `conditions` = `['module', 'node', 'development|production']`, `builtins` = all Node built-ins), `env` → `define`, and `external` = `vscode` + Node built-ins (including subpaths such as `fs/promises`) + user externals via `getNodeExternal`.
+- The extension build always sets `build.rolldownOptions.platform = 'node'`. Without it, Vite's default library build uses the `client` environment (`platform: 'browser'`), which breaks `require()` of CJS externals in ESM extensions and turns Node built-ins into browser-external placeholders.
 - Output filename is always `[name].js` (both esm and cjs, since the consumer's package.json `type` decides the module format).
 - ESM output gets a `__dirname`/`__filename` shim injected via `rolldownOptions.output.banner` — **import-free and collision-free** (uses unique aliases `__tomjs_dirname`/`__tomjs_fileURLToPath` + `import.meta.dirname` fast path; never top-level `await`, never binds common names like `path`).
 - Dev (`runExtensionServe`): `build.watch` → returns a `RolldownWatcher`; the `writeBundle` plugin hook triggers the `onSuccess` handler on every build; watchers are closed on process exit.

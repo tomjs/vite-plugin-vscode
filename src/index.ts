@@ -40,11 +40,7 @@ function preMergeOptions(options?: PluginOptions): PluginOptions {
       recommended: true,
       extension: {
         entry: 'extension/index.ts',
-        outDir: 'dist-extension',
-        target: format === 'esm' ? ['node20'] : ['es2019', 'node14'],
         format,
-        clean: true,
-        treeshake: !isDev,
         external: ['vscode'],
       } as ExtensionOptions,
     } as PluginOptions,
@@ -53,13 +49,6 @@ function preMergeOptions(options?: PluginOptions): PluginOptions {
 
   const opt = opts.extension || {};
 
-  if (isDev) {
-    opt.sourcemap = opt.sourcemap ?? true;
-  }
-  else {
-    opt.minify ??= true;
-    opt.clean ??= true;
-  }
   if (typeof opt.external !== 'function') {
     opt.external = (['vscode'] as (string | RegExp)[]).concat(opt.external ?? []);
     opt.external = [...new Set(opt.external)];
@@ -189,8 +178,7 @@ export function useVSCodePlugin(options?: PluginOptions): PluginOption {
       outDir = path.resolve(outDir, 'webview');
     }
 
-    const outputOptions: Record<string, any> = {};
-    const buildConfig = config.build || {};
+    const buildConfig = (config.build ??= {});
 
     // Compatible with rolldown
     const optKey = isRolldown ? 'rolldownOptions' : (['rolldownOptions', 'rollupOptions'].find(s => buildConfig[s]) || 'rollupOptions');
@@ -205,21 +193,30 @@ export function useVSCodePlugin(options?: PluginOptions): PluginOption {
         outputDefault.inlineDynamicImports = true;
       }
     }
-    let output = buildConfig[optKey]?.output || {};
-    if (Array.isArray(output)) {
-      output.map(s => Object.assign({}, outputDefault, s));
-    }
-    else {
-      output = Object.assign({}, outputDefault, output);
-    }
 
-    outputOptions[optKey] = Object.assign(outputOptions[optKey] || {}, { output });
+    // Vite merges the config returned by a plugin with the raw user config
+    // (`runConfigHook` -> `mergeConfig`). Array options such as `output` are
+    // concatenated instead of replaced, so apply the defaults to the raw config
+    // directly to avoid duplicate output configurations.
+    if (Object.keys(outputDefault).length > 0) {
+      const outputOptions: Record<string, any> = buildConfig[optKey] ?? {};
+      const output = outputOptions.output;
+      if (Array.isArray(output)) {
+        outputOptions.output = output.map(s => Object.assign({}, outputDefault, s));
+      }
+      else if (output) {
+        outputOptions.output = Object.assign({}, outputDefault, output);
+      }
+      else {
+        outputOptions.output = { ...outputDefault };
+      }
+      buildConfig[optKey] = outputOptions;
+    }
 
     return {
       build: {
         outDir,
-        sourcemap: isDev ? true : config?.build?.sourcemap,
-        ...outputOptions,
+        ...(isDev ? { sourcemap: true } : {}),
       },
     };
   };

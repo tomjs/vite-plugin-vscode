@@ -326,7 +326,7 @@ const value = await acquireVsCodeApi().getState();
 | ignoreWatch | `Arrayable<string \| RegExp>`               | `'.history', '.temp', '.tmp', '.cache', 'dist'`  | 忽略监听的文件或文件夹                                     |
 | onSuccess   | `string \| function`                        | ``                                               | 每次构建成功后执行的 shell 命令或回调                      |
 
-也可以直接传递 [Vite UserConfig](https://cn.vitejs.dev/config/) 的其他顶层选项（`resolve`、`define`、`plugins` 等）。
+也可以直接传递 [Vite UserConfig](https://cn.vitejs.dev/config/) 的其他顶层选项（`resolve`、`define`、`plugins` 等）；`configFile`、`base`、`root` 和 `build` 由插件管理，不在可配置类型中。
 
 ### WebviewOption
 

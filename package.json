@@ -54,6 +54,7 @@
     "lint": "run-s lint:stylelint lint:eslint",
     "lint:eslint": "eslint --fix",
     "lint:stylelint": "stylelint \"examples/**/*.{css,scss,less,vue,html}\" --fix --cache",
+    "test": "tsx --test test/build.test.ts test/index.test.ts",
     "prepare": "simple-git-hooks",
     "prepublishOnly": "pnpm build"
   },

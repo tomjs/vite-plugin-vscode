@@ -326,7 +326,7 @@ Based on [UserConfig](https://vite.dev/config/) of [vite](https://vite.dev), som
 | ignoreWatch | `Arrayable<string \| RegExp>`               | `'.history', '.temp', '.tmp', '.cache', 'dist'` | Ignore files or folders being watched.                                                                    |
 | onSuccess   | `string \| function`                        | ``                                              | A shell command or callback to run after every successful build.                                          |
 
-Any other top-level [Vite UserConfig](https://vite.dev/config/) option (`resolve`, `define`, `plugins`, ...) can also be passed directly.
+Any other top-level [Vite UserConfig](https://vite.dev/config/) option (`resolve`, `define`, `plugins`, ...) can also be passed directly. `configFile`, `base`, `root` and `build` are managed by the plugin and omitted from the option type.
 
 ### WebviewOption
 
