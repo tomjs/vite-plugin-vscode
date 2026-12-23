@@ -1,7 +1,7 @@
 {
   "name": "@tomjs/vite-plugin-vscode",
   "type": "module",
-  "version": "8.0.0",
+  "version": "8.1.0",
   "packageManager": "pnpm@10.34.5",
   "description": "Use vue/react to develop 'vscode extension webview', supporting esm/cjs",
   "author": {
